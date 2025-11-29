@@ -1,6 +1,7 @@
 import os
 import json
 import time
+from collections import OrderedDict
 import requests
 import numpy as np
 import mss
@@ -8,25 +9,50 @@ import cv2
 import easyocr
 
 config_file = "config.json"
-default_config = {
-    "max_hp": 100,
-    "max_strength": 20,
-    "api_url": "http://127.0.0.1:8920",
-    "client_id": "all",
-    "hp_region": [0, 0, 100, 50]
-}
+
+default_config = OrderedDict([
+    ("max_hp", 100),
+    ("_comment_max_hp", "最大血量"),
+
+    ("max_strength", 20),
+    ("_comment_max_strength", "最大强度"),
+
+    ("api_url", "http://127.0.0.1:8920"),
+    ("_comment_api_url", "DG-Lab-Coyote-Game-Hub服务器地址"),
+
+    ("client_id", "all"),
+    ("_comment_client_id", "客户端ID"),
+
+    ("hp_region", [0, 0, 100, 50]),
+    ("_comment_hp_region", "血量识别区域 [x1, y1, x2, y2]"),
+
+    ("interval", 0.5),
+    ("_comment_interval", "检测间隔（秒）")
+])
 
 if not os.path.exists(config_file):
     print(f"{config_file} 不存在，创建默认配置")
     with open(config_file, "w", encoding="utf-8") as f:
-        json.dump(default_config, f, indent=4)
+        json.dump(default_config, f, indent=4, ensure_ascii=False, separators=(',', ': '))
+    cfg = default_config.copy()
+else:
+    with open(config_file, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
 
-with open(config_file, "r", encoding="utf-8") as f:
-    cfg = json.load(f)
+    for k, v in default_config.items():
+        if k not in cfg:
+            cfg[k] = v
+
+    ordered_cfg = OrderedDict()
+    for k in default_config.keys():
+        ordered_cfg[k] = cfg[k]
+    with open(config_file, "w", encoding="utf-8") as f:
+        json.dump(ordered_cfg, f, indent=4, ensure_ascii=False, separators=(',', ': '))
 
 MAX_HP, MAX_STRENGTH = cfg["max_hp"], cfg["max_strength"]
 API_URL, CLIENT_ID = cfg["api_url"], cfg["client_id"]
 HP_REGION = cfg["hp_region"]
+INTERVAL = cfg["interval"]
 
 reader = easyocr.Reader(['en'])
 
@@ -56,17 +82,25 @@ def set_strength(value):
     except requests.RequestException:
         pass
 
+last_length = 0
+
+def print_dynamic(text):
+    global last_length
+    padding = " " * max(0, last_length - len(text))
+    print("\r" + text + padding, end="", flush=True)
+    last_length = len(text)
+
 def main():
     print("启动数字识别血量 -> 强度控制系统")
     while True:
         hp = read_hp()
         if hp is None:
-            print("未识别到血量")
+            print_dynamic("未识别到血量")
         else:
             strength = hp_to_strength(hp)
-            print(f"当前血量: {hp} > 设置强度: {strength}")
+            print_dynamic(f"当前血量: {hp} > 设置强度: {strength}")
             set_strength(strength)
-        time.sleep(0.5)
+        time.sleep(INTERVAL)
 
 if __name__ == "__main__":
     main()
